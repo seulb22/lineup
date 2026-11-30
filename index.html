@@ -271,6 +271,9 @@ body.pf .cast{font-size:9px;white-space:nowrap}
 /* 공개에서 숨김 처리된 프로그램(편집 화면에서만 보임): 흐리게 + 자물쇠 배지 */
 .bar.pubhidden{opacity:.5}
 .tag.lock{background:#6b7280;color:#fff}
+/* 관리자 보기(시청률 사이트 관리자 모드에서만): 타사 표시 토글을 다시 보여주고 안내 배지 표시 */
+body.adm #tgOtherWrap{display:flex!important}
+.admbadge{font-size:12px;color:var(--brand);border:1px solid #d6d9f5;background:#f2f3fc;border-radius:20px;padding:3px 12px;white-space:nowrap}
 @media print{.tag.lock{display:none}}
 </style>
 </head>
@@ -308,6 +311,7 @@ body.pf .cast{font-size:9px;white-space:nowrap}
       <div class="menu" id="moreMenu">
         <button id="pullBtn" title="깃허브에 게시된 최신 편성을 불러옵니다 (저장 안 된 내 편집은 덮어씀)">게시본 불러오기</button>
         <button id="ghTokenBtn" title="게시에 쓰는 깃허브 토큰(열쇠)을 설정·변경합니다">게시 토큰 설정</button>
+        <button id="admPwBtn" title="타사·비공개 프로그램을 잠글 암호 — 시청률 사이트의 관리자 암호와 같아야 관리자 모드에서 열립니다">관리자 암호 설정</button>
         <div class="menusep"></div>
         <button id="exportBtn" title="현재 데이터를 JSON 파일로 저장(수동 백업)">백업 (JSON 저장)</button>
         <button id="importBtn" title="JSON 백업 파일에서 복원">불러오기 (JSON)</button>
@@ -449,6 +453,7 @@ let DATA = load();
 // 편집 가능한 공유본 여부(공유용 저장 HTML로 열렸을 때) — 게시·깃허브·더보기를 감추고 엑셀 저장만 남긴다. 편집은 여는 사람 브라우저에만 저장됨.
 const SHARE_EDIT = (typeof window!=="undefined" && !!window.__SHAREEDIT__ && !VIEWONLY);
 let editingId = null;
+let ADMIN_VIEW = false; // 시청률 사이트 관리자 모드에서 잠긴 데이터(타사·비공개)를 열어 보는 중
 let EXPORT_HIDE = false; // 엑셀 등 화면 기반 내보내기 시 '공개 숨김(pubHide)' 프로그램을 잠시 그리드에서 뺀다
 
 function load(){ try{const s=localStorage.getItem(LS_KEY); if(s)return JSON.parse(s);}catch(e){}
@@ -740,6 +745,7 @@ function initControls(){
   document.getElementById("saveWorkBtn").onclick=()=>{ save(); updateSavedLabel(true); };
   { const pb=document.getElementById("publishBtn"); if(pb) pb.onclick=ghPublish; }
   { const pl=document.getElementById("pullBtn"); if(pl) pl.onclick=ghPull; }
+  { const ap=document.getElementById("admPwBtn"); if(ap) ap.onclick=()=>{ if(admGetPw(true)) alert("관리자 암호를 저장했습니다. '게시'를 눌러야 반영됩니다."); }; }
   { const gt=document.getElementById("ghTokenBtn"); if(gt) gt.onclick=()=>{ if(ghGetToken(true)) alert("토큰을 저장했습니다. 이제 '게시'를 쓸 수 있어요."); }; }
   document.getElementById("printBtn").onclick=()=>window.print();
   document.getElementById("xlsBtn").onclick=exportXLS;
@@ -1044,7 +1050,7 @@ function render(){
           const tag=metaLead?(p.draftTitle?'<span class="tag">가제</span>':(p._plan?'<span class="tag">예정</span>':'')):'';
           const tbd=(metaLead&&!p.time&&r.time)?'<span class="tag">미정</span>':'';
           const mv=(metaLead&&p._part===2)?'<span class="tag">이동</span>':'';
-          const lock=(!VIEWONLY&&!SHARE_EDIT&&metaLead&&p.pubHide)?'<span class="tag lock">🔒비공개</span>':''; // 내 편집 화면에서만(공유본 제외), 게시 시 빠지는 프로그램 표시
+          const lock=((!VIEWONLY||ADMIN_VIEW)&&!SHARE_EDIT&&metaLead&&p.pubHide)?'<span class="tag lock">🔒비공개</span>':''; // 내 편집 화면에서만(공유본 제외), 게시 시 빠지는 프로그램 표시
           const head=`<b class="tt">${esc(p.title)}</b>`;
           const meta=`${tag}${tbd}${mv}${lock}${sub?` <small>${esc(sub)}</small>`:""}`;
           const inner=`${head}${meta}`;
@@ -1054,7 +1060,7 @@ function render(){
           const grow=(empt>0)?' ov':'';
           // 타사: 이 막대의 '마지막 주'가 현재 주차보다 앞이면(=이미 종영) '지난 편성'으로 옅은 빗금 표시.
           const _lastW=weeks[s.at+s.span-1]; const _past=(p.section==="other"&&_lastW&&_lastW.iso<todayISO)?' past':'';
-          body+=`<td class="wk ${cc}" colspan="${s.span}"><div class="bar ${typeClass(p)}${p._tent?' tent':''}${grow}${p._wkspan?' wkspan':''}${_past}${(!VIEWONLY&&!SHARE_EDIT&&p.pubHide)?' pubhidden':''}" data-id="${p.id}" title="${esc(barTitle(p))}">${inner}</div></td>`; }
+          body+=`<td class="wk ${cc}" colspan="${s.span}"><div class="bar ${typeClass(p)}${p._tent?' tent':''}${grow}${p._wkspan?' wkspan':''}${_past}${((!VIEWONLY||ADMIN_VIEW)&&!SHARE_EDIT&&p.pubHide)?' pubhidden':''}" data-id="${p.id}" title="${esc(barTitle(p))}">${inner}</div></td>`; }
         else if(s.gap){ body+=`<td class="wk ${cc}"><div class="bar ${typeClass(s.gap)} gap" title="${esc(s.gap.title)} 결방">결방</div></td>`; }
         else body+=`<td class="wk ${cc}"></td>`; });
       body+="</tr>";
@@ -2016,12 +2022,87 @@ function ghGetToken(force){
   }
   return t;
 }
+// ── 관리자 전용 데이터(타사 + 🔒비공개) 잠금/해제 ─────────────────
+// 공개 data.json의 locked 항목에 암호화해 담는다. 암호는 코드에 넣지 않고(공개 저장소) 이 브라우저에만 저장.
+const LS_ADMPW="ena_admin_pw";
+function admGetPw(force){
+  let pw=force?"":(localStorage.getItem(LS_ADMPW)||"");
+  if(pw) return pw;
+  pw=(prompt("관리자 암호를 입력하세요.\n(타사·비공개 프로그램을 잠급니다. 시청률 사이트의 '관리자 암호'와 똑같이 입력해야 열립니다)")||"").trim();
+  if(!pw) return null;
+  if((prompt("확인을 위해 한 번 더 입력하세요.")||"").trim()!==pw){ alert("두 입력이 다릅니다. 다시 시도해 주세요."); return null; }
+  localStorage.setItem(LS_ADMPW,pw); return pw;
+}
+const _b64=u=>{ let b=""; for(let i=0;i<u.length;i+=0x8000) b+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(b); };
+const _unb64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+async function _admKey(pw,salt,iter){
+  const base=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:iter,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+}
+async function admLock(obj,pw){
+  const salt=crypto.getRandomValues(new Uint8Array(16)), iv=crypto.getRandomValues(new Uint8Array(12)), iter=310000;
+  const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},await _admKey(pw,salt,iter),new TextEncoder().encode(JSON.stringify(obj)));
+  return { iter, salt:_b64(salt), iv:_b64(iv), data:_b64(new Uint8Array(ct)) };
+}
+async function admUnlock(box,pw){
+  const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:_unb64(box.iv)},await _admKey(pw,_unb64(box.salt),box.iter),_unb64(box.data));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+// 게시 내용 만들기: 공개분(data) = 1안 오리지널+행사 중 숨김 아닌 것 / 잠금분(locked) = 타사 전체 + 숨김 처리한 1안·행사.
+//   2안 등 내부 검토용 안은 어느 쪽에도 넣지 않는다. 잠금분은 [원래 위치, 항목] — 관리자 보기에서 그 자리에 되끼운다.
+async function buildPublishPayload(pubscen,pw){
+  const all=DATA.filter(p=>p.section!=="ena"||p.scen===pubscen);
+  const isPub=p=>!p.pubHide && (p.section==="ena"||p.section==="event");
+  const rest=all.map((p,i)=>[i,p]).filter(x=>!isPub(x[1]));
+  const locked=await admLock({ items:rest }, pw);
+  return { payload:{ v:2, savedAt:new Date().toISOString(), data:all.filter(isPub), scen:{list:[pubscen], active:pubscen}, locked }, lockedCount:rest.length };
+}
+// 공개 화면 ↔ 관리자 보기 전환. 열린 내용은 메모리에만 두고 저장하지 않는다.
+let PUB_PAYLOAD=null, ADM_PW="", ADM_SEQ=0;
+const _clone=o=>JSON.parse(JSON.stringify(o));
+function admBadge(text){
+  let el=document.getElementById("admBadge");
+  if(!text){ if(el)el.remove(); return; }
+  if(!el){ el=document.createElement("span"); el.id="admBadge"; el.className="admbadge noprint"; document.querySelector("header").appendChild(el); }
+  el.textContent=text;
+}
+function admShow(data,on){
+  ADMIN_VIEW=on;
+  document.body.classList.toggle("adm",on);
+  applyPublished({ data, scen:PUB_PAYLOAD.scen });
+  state.sections.other=on; document.getElementById("tgOther").checked=on;
+  render();
+}
+async function admApply(){
+  if(!PUBLIC||!PUB_PAYLOAD) return;
+  const seq=++ADM_SEQ, pw=ADM_PW;
+  const off=msg=>{ if(ADMIN_VIEW) admShow(_clone(PUB_PAYLOAD.data),false); admBadge(msg); };
+  if(!pw) return off("");
+  if(!PUB_PAYLOAD.locked) return off("관리자용 데이터 없음 — 라인업 도구에서 '게시' 필요");
+  let box;
+  try{ box=await admUnlock(PUB_PAYLOAD.locked,pw); }
+  catch(e){ if(seq===ADM_SEQ) off("관리자 암호가 달라 타사를 열 수 없습니다"); return; }
+  if(seq!==ADM_SEQ) return; // 그 사이 관리자 모드를 껐으면 무시
+  const merged=_clone(PUB_PAYLOAD.data);
+  box.items.forEach(([i,p])=>merged.splice(i,0,p));
+  admShow(merged,true);
+  admBadge("관리자 보기 · 타사·비공개 포함");
+}
+// 시청률 사이트(부모 창)에서 보내는 관리자 신호만 받는다.
+window.addEventListener("message",e=>{
+  if(!PUBLIC||window.parent===window||e.source!==window.parent) return;
+  if(!/^(https:\/\/ktena\.pages\.dev|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/.test(e.origin)) return;
+  const m=e.data; if(!m||m.type!=="ena-admin") return;
+  const pw=typeof m.key==="string"?m.key:""; if(pw===ADM_PW) return;
+  ADM_PW=pw; admApply();
+});
 async function ghPublish(){
   if(VIEWONLY){ alert("보기 전용 화면에서는 게시할 수 없습니다."); return; }
   // 기준 안(1안)에서 '🔒 공개에서 숨김'으로 표시하지 않은 것만 게시한다.
   //   2안 등 다른 내부 검토용 안은 커밋하지 않아 외부에 노출되지 않는다.
   const PUBSCEN=state.scenarios[0]; // 게시 기준 = 첫 번째 안(1안)
   const token=ghGetToken(false); if(!token) return;
+  const admPw=admGetPw(false); if(!admPw) return;
   const btn=document.getElementById("publishBtn"); const orig=btn?btn.textContent:"";
   if(btn){ btn.disabled=true; btn.textContent="게시 중…"; }
   const api="https://api.github.com";
@@ -2042,16 +2123,15 @@ async function ghPublish(){
       if(gr.ok){ sha=(await gr.json()).sha; }
       else if(gr.status===401){ throw {code:401}; }
       else if(gr.status!==404){ throw new Error("파일 조회 실패 ("+gr.status+")"); } }
-    // 3) 1안 오리지널(숨김 제외) + 행사·공휴일(숨김 제외)만 골라 커밋. 타사·2안 등 내부 안은 게시에서 완전 제외.
-    const pubData=DATA.filter(p=> !p.pubHide && (p.section==="ena" ? p.scen===PUBSCEN : p.section==="event"));
-    const payload={ v:2, savedAt:new Date().toISOString(), data:pubData, scen:{list:[PUBSCEN], active:PUBSCEN} };
+    // 3) 공개분은 그대로, 타사·🔒숨김은 암호화(locked)해서 함께 커밋. 2안 등 내부 안은 게시에서 완전 제외.
+    const {payload,lockedCount}=await buildPublishPayload(PUBSCEN,admPw);
     const body={ message:"편성 업데이트 "+new Date().toLocaleString("ko-KR"), content:b64encodeUtf8(JSON.stringify(payload)), branch };
     if(sha) body.sha=sha;
     const pu=await fetch(`${api}/repos/${GH_OWNER}/${GH_REPO}/contents/${path}`,{method:"PUT",headers:H,body:JSON.stringify(body)});
     if(pu.status===401) throw {code:401};
     if(!pu.ok) throw new Error("게시 실패 ("+pu.status+"): "+(await pu.text()).slice(0,200));
     save();
-    alert("게시 완료! 약 1분 뒤 공유 사이트에 반영됩니다.  ("+pubData.length+"개 항목, 🔒숨김 제외)");
+    alert("게시 완료! 약 1분 뒤 공유 사이트에 반영됩니다.\n공개 "+payload.data.length+"개 · 관리자 전용(타사·🔒비공개) "+lockedCount+"개");
   }catch(err){
     if(err&&err.code===401){ localStorage.removeItem(LS_TOKEN); alert("토큰이 올바르지 않거나 만료됐습니다.\n'게시'를 다시 눌러 토큰을 새로 입력해 주세요."); }
     else alert("게시 중 오류: "+(err&&err.message?err.message:err));
@@ -2076,7 +2156,11 @@ async function ghPull(){
   if(PUBLIC){
     // 공개 화면은 이 브라우저의 localStorage를 무시하고 항상 게시본(data.json = 공개안)만 표시
     fetch("data.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(p=>{
-      if(p && applyPublished(p)){ initControls(); render(); }
+      if(!p) return;
+      PUB_PAYLOAD=_clone(p);
+      if(applyPublished(p)){ initControls(); render(); }
+      if(window.parent!==window) window.parent.postMessage({type:"ena-lineup-ready"},"*"); // 부모가 관리자 모드면 신호를 다시 보낸다
+      admApply();
     }).catch(()=>{});
   } else {
     // 편집 화면: 이 브라우저에 편집본이 없을 때만 게시본을 시작점으로 불러옴
